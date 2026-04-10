@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gojo's Infinity — JJK Simulation</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0f; color: #fff; font-family: 'Segoe UI', sans-serif; overflow: hidden; }
+        #canvas-container { width: 100vw; height: 100vh; position: fixed; top: 0; left: 0; }
+        
+        #ui-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; z-index: 10;
+        }
+        
+        #title {
+            position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+            text-align: center; pointer-events: none;
+        }
+        #title h1 {
+            font-size: 2.5rem; font-weight: 300; letter-spacing: 0.3em;
+            text-transform: uppercase;
+            background: linear-gradient(135deg, #4fc3f7, #e1bee7, #fff);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            text-shadow: none;
+        }
+        #title p { font-size: 0.9rem; color: #888; margin-top: 5px; letter-spacing: 0.1em; }
+
+        #controls {
+            position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%);
+            display: flex; gap: 15px; pointer-events: all;
+        }
+        .btn {
+            padding: 12px 30px; border: 1px solid rgba(79,195,247,0.4);
+            background: rgba(79,195,247,0.1); color: #4fc3f7;
+            font-size: 1rem; cursor: pointer; border-radius: 4px;
+            letter-spacing: 0.1em; transition: all 0.3s;
+        }
+        .btn:hover { background: rgba(79,195,247,0.25); border-color: #4fc3f7; }
+        .btn.fire { border-color: rgba(244,67,54,0.6); color: #ef5350; background: rgba(244,67,54,0.1); }
+        .btn.fire:hover { background: rgba(244,67,54,0.25); }
+
+        #info-panel {
+            position: absolute; top: 100px; right: 20px; width: 300px;
+            background: rgba(10,10,20,0.85); border: 1px solid rgba(79,195,247,0.2);
+            border-radius: 8px; padding: 20px; pointer-events: all;
+            backdrop-filter: blur(10px); font-size: 0.85rem; line-height: 1.6;
+        }
+        #info-panel h3 { color: #4fc3f7; margin-bottom: 10px; font-weight: 400; letter-spacing: 0.1em; }
+        #info-panel .math { color: #e1bee7; font-family: 'Courier New', monospace; margin: 8px 0; font-size: 0.9rem; }
+        
+        #distance-display {
+            position: absolute; bottom: 90px; left: 50%; transform: translateX(-50%);
+            font-family: 'Courier New', monospace; font-size: 1.1rem;
+            color: #4fc3f7; pointer-events: none; text-align: center;
+        }
+        #distance-display span { color: #e1bee7; }
+
+        #step-counter {
+            position: absolute; top: 100px; left: 20px;
+            background: rgba(10,10,20,0.85); border: 1px solid rgba(79,195,247,0.2);
+            border-radius: 8px; padding: 15px 20px; pointer-events: none;
+            backdrop-filter: blur(10px);
+        }
+        #step-counter .label { font-size: 0.75rem; color: #666; letter-spacing: 0.1em; }
+        #step-counter .value { font-size: 1.8rem; color: #4fc3f7; font-family: 'Courier New', monospace; }
+        #step-counter .sub { font-size: 0.8rem; color: #888; margin-top: 4px; }
+    </style>
+</head>
+<body>
+    <div id="canvas-container"></div>
+    <div id="ui-overlay">
+        <div id="title">
+            <h1>∞ Infinity</h1>
+            <p>Gojo Satoru — Jujutsu Kaisen</p>
+        </div>
+
+        <div id="step-counter">
+            <div class="label">ITERATIONS</div>
+            <div class="value" id="iter-count">0</div>
+            <div class="sub">Distance halved each step</div>
+        </div>
+
+        <div id="info-panel">
+            <h3>∞ The Infinity Explained</h3>
+            <p>Gojo's Cursed Technique brings the concept of <strong>convergent infinite series</strong> into reality.</p>
+            <div class="math">Σ (1/2)ⁿ = 1/2 + 1/4 + 1/8 + ...</div>
+            <p>Any object approaching him must cross an <strong>infinite number of subdivisions</strong> of space. Each step covers half the remaining distance — the object slows asymptotically and <strong>never arrives</strong>.</p>
+            <div class="math">distance → 0, but ≠ 0</div>
+            <p style="color:#666; margin-top:10px; font-size:0.75rem;">Based on Zeno's Dichotomy Paradox, but made real through cursed energy manipulation of space.</p>
+        </div>
+
+        <div id="distance-display">
+            Distance to Gojo: <span id="dist-val">—</span>
+        </div>
+
+        <div id="controls">
+            <button class="btn fire" onclick="launchProjectile()">⬤ Launch Attack</button>
+            <button class="btn" onclick="resetScene()">↺ Reset</button>
+            <button class="btn" onclick="toggleOrbit()">⟳ Toggle Camera</button>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        let scene, camera, renderer, gojo, barrier, projectile;
+        let projectileActive = false;
+        let projectileDistance = 20;
+        let initialDistance = 20;
+        let iterations = 0;
+        let clock = new THREE.Clock();
+        let orbitAngle = 0;
+        let autoOrbit = true;
+        let barrierPulse = 0;
+        let particles = [];
+        let trailParticles = [];
+
+        function init() {
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x0a0a0f, 0.015);
+
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(8, 5, 12);
+            camera.lookAt(0, 1, 0);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.shadowMap.enabled = true;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            const ambientLight = new THREE.AmbientLight(0x222244, 0.5);
+            scene.add(ambientLight);
+
+            const mainLight = new THREE.DirectionalLight(0x4fc3f7, 1.0);
+            mainLight.position.set(5, 10, 5);
+            mainLight.castShadow = true;
+            scene.add(mainLight);
+
+            const backLight = new THREE.PointLight(0xe1bee7, 0.8, 30);
+            backLight.position.set(-5, 5, -5);
+            scene.add(backLight);
+
+            createGround();
+            createGojo();
+            createBarrier();
+            createProjectile();
+            createAmbientParticles();
+
+            window.addEventListener('resize', onResize);
+            animate();
+        }
+
+        function createGround() {
+            const groundGeo = new THREE.PlaneGeometry(100, 100);
+            const groundMat = new THREE.MeshStandardMaterial({
+                color: 0x0a0a1a, roughness: 0.9, metalness: 0.1
+            });
+            const ground = new THREE.Mesh(groundGeo, groundMat);
+            ground.rotation.x = -Math.PI / 2;
+            ground.receiveShadow = true;
+            scene.add(ground);
+
+            const gridHelper = new THREE.GridHelper(40, 40, 0x1a1a3a, 0x0f0f2a);
+            scene.add(gridHelper);
+        }
+
+        function createGojo() {
+            gojo = new THREE.Group();
+
+            const bodyMat = new THREE.MeshStandardMaterial({ color: 0x1a1a2e, roughness: 0.3 });
+            const skinMat = new THREE.MeshStandardMaterial({ color: 0xf5deb3, roughness: 0.5 });
+            const blindfoldMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.2 });
+            const hairMat = new THREE.MeshStandardMaterial({ color: 0xf0f0ff, roughness: 0.4, metalness: 0.1 });
+
+            const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.35, 1.2, 8), bodyMat);
+            torso.position.y = 1.6;
+            torso.castShadow = true;
+            gojo.add(torso);
+
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 16), skinMat);
+            head.position.y = 2.5;
+            head.castShadow = true;
+            gojo.add(head);
+
+            const blindfold = new THREE.Mesh(
+                new THREE.BoxGeometry(0.62, 0.1, 0.35),
+                blindfoldMat
+            );
+            blindfold.position.y = 2.52;
+            blindfold.position.z = 0.05;
+            gojo.add(blindfold);
+
+            const hairGeo = new THREE.SphereGeometry(0.32, 16, 16);
+            hairGeo.scale(1.1, 1.2, 1.05);
+            const hair = new THREE.Mesh(hairGeo, hairMat);
+            hair.position.y = 2.62;
+            hair.position.z = -0.03;
+            gojo.add(hair);
+
+            for (let i = 0; i < 5; i++) {
+                const spike = new THREE.Mesh(
+                    new THREE.ConeGeometry(0.06, 0.25, 4),
+                    hairMat
+                );
+                spike.position.y = 2.85;
+                spike.position.x = (Math.random() - 0.5) * 0.25;
+                spike.position.z = (Math.random() - 0.5) * 0.2;
+                spike.rotation.z = (Math.random() - 0.5) * 0.5;
+                spike.rotation.x = (Math.random() - 0.5) * 0.3;
+                gojo.add(spike);
+            }
+
+            const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.1, 1.0, 6), bodyMat);
+            legL.position.set(-0.15, 0.5, 0);
+            gojo.add(legL);
+            const legR = legL.clone();
+            legR.position.x = 0.15;
+            gojo.add(legR);
+
+            const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.07, 0.9, 6), bodyMat);
+            armL.position.set(-0.55, 1.7, 0);
+            armL.rotation.z = 0.3;
+            gojo.add(armL);
+            const armR = armL.clone();
+            armR.position.x = 0.55;
+            armR.rotation.z = -0.3;
+            gojo.add(armR);
+
+            const eyeGlow = new THREE.PointLight(0x4fc3f7, 2, 5);
+            eyeGlow.position.set(0, 2.52, 0.3);
+            gojo.add(eyeGlow);
+
+            scene.add(gojo);
+        }
+
+        function createBarrier() {
+            const barrierGeo = new THREE.SphereGeometry(2.5, 64, 64);
+            const barrierMat = new THREE.MeshPhysicalMaterial({
+                color: 0x4fc3f7,
+                transparent: true,
+                opacity: 0.06,
+                roughness: 0,
+                metalness: 0.1,
+                transmission: 0.9,
+                thickness: 0.5,
+                side: THREE.DoubleSide,
+                wireframe: false
+            });
+            barrier = new THREE.Mesh(barrierGeo, barrierMat);
+            barrier.position.y = 1.5;
+            scene.add(barrier);
+
+            const wireGeo = new THREE.SphereGeometry(2.52, 32, 32);
+            const wireMat = new THREE.MeshBasicMaterial({
+                color: 0x4fc3f7, transparent: true, opacity: 0.08, wireframe: true
+            });
+            const wireBarrier = new THREE.Mesh(wireGeo, wireMat);
+            wireBarrier.position.y = 1.5;
+            scene.add(wireBarrier);
+            barrier.wireframe = wireBarrier;
+        }
+
+        function createProjectile() {
+            const group = new THREE.Group();
+
+            const core = new THREE.Mesh(
+                new THREE.SphereGeometry(0.25, 16, 16),
+                new THREE.MeshStandardMaterial({
+                    color: 0xef5350, emissive: 0xef5350, emissiveIntensity: 2, roughness: 0.1
+                })
+            );
+            group.add(core);
+
+            const glow = new THREE.PointLight(0xff4444, 3, 8);
+            group.add(glow);
+
+            const outerGlow = new THREE.Mesh(
+                new THREE.SphereGeometry(0.4, 16, 16),
+                new THREE.MeshBasicMaterial({
+                    color: 0xff6644, transparent: true, opacity: 0.3
+                })
+            );
+            group.add(outerGlow);
+
+            group.position.set(0, 1.5, projectileDistance);
+            group.visible = false;
+            projectile = group;
+            scene.add(projectile);
+        }
+
+        function createAmbientParticles() {
+            for (let i = 0; i < 80; i++) {
+                const geo = new THREE.SphereGeometry(0.02, 4, 4);
+                const mat = new THREE.MeshBasicMaterial({
+                    color: Math.random() > 0.5 ? 0x4fc3f7 : 0xe1bee7,
+                    transparent: true,
+                    opacity: Math.random() * 0.5 + 0.1
+                });
+                const p = new THREE.Mesh(geo, mat);
+                p.position.set(
+                    (Math.random() - 0.5) * 20,
+                    Math.random() * 8,
+                    (Math.random() - 0.5) * 20
+                );
+                p.userData = {
+                    speed: Math.random() * 0.3 + 0.1,
+                    offset: Math.random() * Math.PI * 2
+                };
+                scene.add(p);
+                particles.push(p);
+            }
+        }
+
+        function launchProjectile() {
+            projectileActive = true;
+            projectileDistance = initialDistance;
+            iterations = 0;
+            projectile.visible = true;
+            projectile.position.z = projectileDistance;
+
+            trailParticles.forEach(p => scene.remove(p));
+            trailParticles = [];
+
+            document.getElementById('iter-count').textContent = '0';
+        }
+
+        function resetScene() {
+            projectileActive = false;
+            projectileDistance = initialDistance;
+            iterations = 0;
+            projectile.visible = false;
+            projectile.position.z = initialDistance;
+            document.getElementById('dist-val').textContent = '—';
+            document.getElementById('iter-count').textContent = '0';
+
+            trailParticles.forEach(p => scene.remove(p));
+            trailParticles = [];
+        }
+
+        function toggleOrbit() {
+            autoOrbit = !autoOrbit;
+        }
+
+        let lastHalvingTime = 0;
+        const halvingInterval = 0.4;
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = clock.getDelta();
+            const elapsed = clock.getElapsedTime();
+
+            if (autoOrbit) {
+                orbitAngle += delta * 0.15;
+                camera.position.x = Math.sin(orbitAngle) * 14;
+                camera.position.z = Math.cos(orbitAngle) * 14;
+                camera.position.y = 5 + Math.sin(elapsed * 0.3) * 1;
+                camera.lookAt(0, 1.5, 0);
+            }
+
+            if (gojo) {
+                gojo.position.y = Math.sin(elapsed * 1.5) * 0.05;
+            }
+
+            barrierPulse += delta;
+            if (barrier) {
+                const pulse = Math.sin(barrierPulse * 2) * 0.03 + 0.06;
+                barrier.material.opacity = pulse;
+                barrier.rotation.y += delta * 0.2;
+                if (barrier.wireframe) {
+                    barrier.wireframe.rotation.y -= delta * 0.1;
+                    barrier.wireframe.rotation.x += delta * 0.05;
+                }
+
+                if (projectileActive && projectileDistance < 5) {
+                    const intensity = (5 - projectileDistance) / 5;
+                    barrier.material.opacity = pulse + intensity * 0.15;
+                    barrier.material.color.setHex(
+                        projectileDistance < 1 ? 0x80d8ff : 0x4fc3f7
+                    );
+                }
+            }
+
+            if (projectileActive) {
+                lastHalvingTime += delta;
+                if (lastHalvingTime >= halvingInterval && projectileDistance > 0.001) {
+                    projectileDistance *= 0.5;
+                    iterations++;
+                    lastHalvingTime = 0;
+
+                    document.getElementById('iter-count').textContent = iterations;
+
+                    const trail = new THREE.Mesh(
+                        new THREE.SphereGeometry(0.06, 4, 4),
+                        new THREE.MeshBasicMaterial({
+                            color: 0xff6644, transparent: true, opacity: 0.6
+                        })
+                    );
+                    trail.position.copy(projectile.position);
+                    scene.add(trail);
+                    trailParticles.push(trail);
+                }
+
+                projectile.position.z = projectileDistance;
+                projectile.children[1].intensity = 3 + Math.sin(elapsed * 10) * 1.5;
+                projectile.children[2].scale.setScalar(1 + Math.sin(elapsed * 8) * 0.2);
+
+                const displayDist = projectileDistance.toFixed(
+                    projectileDistance < 0.01 ? 8 : projectileDistance < 1 ? 5 : 2
+                );
+                document.getElementById('dist-val').textContent = displayDist + ' units';
+            }
+
+            trailParticles.forEach((p, i) => {
+                p.material.opacity *= 0.995;
+                if (p.material.opacity < 0.01) {
+                    scene.remove(p);
+                    trailParticles.splice(i, 1);
+                }
+            });
+
+            particles.forEach(p => {
+                p.position.y += Math.sin(elapsed * p.userData.speed + p.userData.offset) * 0.003;
+                p.material.opacity = 0.2 + Math.sin(elapsed + p.userData.offset) * 0.15;
+            });
+
+            renderer.render(scene, camera);
+        }
+
+        function onResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        init();
+    </script>
+</body>
+</html>
